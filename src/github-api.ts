@@ -33,6 +33,10 @@ import {
 } from './errors';
 import {logger as defaultLogger} from './util/logger';
 import {unstableReleaseName} from './util/calver-hotfix';
+import {
+  capGitHubReleaseBody,
+  GITHUB_MAX_RELEASE_BODY_CHARS,
+} from './util/cap-github-release-body';
 
 import {graphql} from '@octokit/graphql';
 import {HttpsProxyAgent} from 'https-proxy-agent';
@@ -698,12 +702,24 @@ export class GitHubApi {
           }
         }
       }
+      const releaseBody = capGitHubReleaseBody(release.notes);
+      if (
+        release.notes &&
+        releaseBody &&
+        releaseBody.length < release.notes.length
+      ) {
+        this.logger.warn(
+          `Release notes for ${release.tag.toString()} truncated from ` +
+            `${release.notes.length} to ${releaseBody.length} characters ` +
+            `(GitHub limit ${GITHUB_MAX_RELEASE_BODY_CHARS})`
+        );
+      }
       const resp = await this.octokit.repos.createRelease({
         name: release.name,
         owner: this.repository.owner,
         repo: this.repository.repo,
         tag_name: release.tag.toString(),
-        body: release.notes,
+        body: releaseBody,
         draft: !!options.draft,
         prerelease: !!options.prerelease,
         target_commitish: release.sha,
