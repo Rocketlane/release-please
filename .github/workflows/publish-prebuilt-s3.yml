@@ -1,0 +1,76 @@
+name: Publish prebuilt release-please to S3
+
+# Builds npm compile artifact for rocket-api CalVer workflows (no per-run npm ci there).
+# Requires repo secrets: ROCKETCI_AWS_ACCESS_KEY_ID, ROCKETCI_AWS_SECRET_ACCESS_KEY
+
+on:
+  push:
+    branches:
+      - feat/calendar-versioning
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  S3_PREFIX: s3://rocketlane-ci-artifacts-stage-949743073774/ci/release-please-fork/feat-calendar-versioning
+
+jobs:
+  publish:
+    name: npm ci + compile → S3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Build release-please
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run compile
+          node build/src/bin/release-please.js --version
+
+      - name: Pack runnable tree
+        id: pack
+        run: |
+          set -euo pipefail
+          VERSION=$(node build/src/bin/release-please.js --version 2>/dev/null | head -1 || true)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          LOCK_HASH=$(openssl dgst -sha256 package-lock.json | awk '{print $2}')
+          echo "lock_hash=${LOCK_HASH}" >> "$GITHUB_OUTPUT"
+          tar -czf release-please.tgz build node_modules package.json package-lock.json
+          ls -lh release-please.tgz
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.ROCKETCI_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.ROCKETCI_AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: 'no'
+
+      - name: Upload tarball and latest.json
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+          LOCK_HASH: ${{ steps.pack.outputs.lock_hash }}
+        run: |
+          set -euo pipefail
+          UPLOADED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq -n \
+            --arg git_sha "${{ github.sha }}" \
+            --arg branch "feat/calendar-versioning" \
+            --arg uploaded_at "$UPLOADED_AT" \
+            --arg lockfile_sha256 "$LOCK_HASH" \
+            --arg version "${VERSION:-unknown}" \
+            --arg tarball "release-please.tgz" \
+            '{git_sha:$git_sha,branch:$branch,uploaded_at:$uploaded_at,lockfile_sha256:$lockfile_sha256,version:$version,tarball:$tarball}' \
+            > latest.json
+
+          aws s3 cp release-please.tgz "${S3_PREFIX}/release-please.tgz" --only-show-errors
+          aws s3 cp latest.json "${S3_PREFIX}/latest.json" --only-show-errors
+          echo "Published ${S3_PREFIX}/release-please.tgz @ ${{ github.sha }}"
