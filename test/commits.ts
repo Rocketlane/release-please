@@ -263,6 +263,35 @@ describe('parseConventionalCommits', () => {
     expect(commit.type).to.eql('chore');
   });
 
+  it('keeps non-conventional commits as chore (CalVer: every merge releases)', async () => {
+    const commits = [
+      buildMockCommit('Financial budgets lite skip rbac (#33253)'),
+      buildMockCommit('feat: some feature'),
+    ];
+    const conventionalCommits = parseConventionalCommits(commits);
+    expect(conventionalCommits).lengthOf(2);
+    expect(conventionalCommits[0].type).to.equal('chore');
+    expect(conventionalCommits[0].scope).is.null;
+    expect(conventionalCommits[0].breaking).to.be.false;
+    expect(conventionalCommits[0].sha).to.equal(commits[0].sha);
+    expect(conventionalCommits[0].bareMessage).to.equal(
+      'Financial budgets lite skip rbac (#33253)'
+    );
+    expect(conventionalCommits[1].type).to.equal('feat');
+  });
+
+  it('uses only the first line of a non-conventional commit', async () => {
+    const commits = [
+      buildMockCommit('Merge pull request #1 from org/branch\n\nsome body'),
+    ];
+    const conventionalCommits = parseConventionalCommits(commits);
+    expect(conventionalCommits).lengthOf(1);
+    expect(conventionalCommits[0].type).to.equal('chore');
+    expect(conventionalCommits[0].message).to.equal(
+      'Merge pull request #1 from org/branch'
+    );
+  });
+
   // it('ignores reverted commits', async () => {
   //   const commits = [
   //     {sha: 'sha1', message: 'feat: some feature', files: ['path1/file1.txt']},

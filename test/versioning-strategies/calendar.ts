@@ -20,6 +20,7 @@ import {
   CalendarVersion,
 } from '../../src/versioning-strategies/calendar';
 import {Version} from '../../src/version';
+import {parseConventionalCommits} from '../../src/commit';
 
 describe('CalendarVersioningStrategy', () => {
   const fixCommits = [
@@ -1000,6 +1001,23 @@ describe('CalendarVersioningStrategy', () => {
         const oldVersion = Version.parse('2026.11.05.3.0');
         const newVersion = await strategy.bump(oldVersion, choreCiCommits);
         expect(newVersion.toString()).to.equal('2026.11.05.4.0');
+      });
+
+      it('non-conventional commits bump RELEASE (parsed as chore)', async () => {
+        const strategy = new CalendarVersioningStrategy({calverScheme: scheme});
+        strategy.setCurrentDate(new Date(Date.UTC(2026, 11, 24)));
+        const oldVersion = Version.parse('2026.12.24.3.0');
+        const newVersion = await strategy.bump(
+          oldVersion,
+          parseConventionalCommits([
+            {
+              sha: 'c985fb7',
+              message: 'Financial budgets lite skip rbac (#33253)',
+              files: [],
+            },
+          ])
+        );
+        expect(newVersion.toString()).to.equal('2026.12.24.4.0');
       });
 
       it('hotfix: bumps HOTFIX only', async () => {

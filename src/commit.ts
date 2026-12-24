@@ -431,6 +431,8 @@ export function parseConventionalCommits(
   const conventionalCommits: ConventionalCommit[] = [];
 
   for (const commit of commits) {
+    const parsedBefore = conventionalCommits.length;
+    let parseFailed = false;
     for (const commitMessage of splitMessages(
       preprocessCommitMessage(commit)
     )) {
@@ -459,6 +461,7 @@ export function parseConventionalCommits(
           });
         }
       } catch (_err) {
+        parseFailed = true;
         logger.debug(
           `commit could not be parsed: ${commit.sha} ${
             commit.message.split('\n')[0]
@@ -467,9 +470,42 @@ export function parseConventionalCommits(
         logger.debug(`error message: ${_err}`);
       }
     }
+    // Rocketlane CalVer: every merged commit must be able to cut a release,
+    // whatever its title. If no part of the message parsed as a conventional
+    // commit, keep it as a typed `chore` instead of dropping it (chore bumps
+    // the CalVer RELEASE segment; hotfix branch hints still remap it later).
+    if (parseFailed && conventionalCommits.length === parsedBefore) {
+      conventionalCommits.push(buildNonConventionalCommit(commit, logger));
+    }
   }
 
   return conventionalCommits;
+}
+
+/** Type assigned to commits whose message is not a conventional commit. */
+export const NON_CONVENTIONAL_COMMIT_TYPE = 'chore';
+
+function buildNonConventionalCommit(
+  commit: Commit,
+  logger: Logger
+): ConventionalCommit {
+  const header = commit.message.split(/\r?\n/)[0].trim();
+  logger.info(
+    `treating non-conventional commit as ${NON_CONVENTIONAL_COMMIT_TYPE}: ${commit.sha} ${header}`
+  );
+  return {
+    sha: commit.sha,
+    message: header,
+    files: commit.files,
+    pullRequest: commit.pullRequest,
+    author: commit.author,
+    type: NON_CONVENTIONAL_COMMIT_TYPE,
+    scope: null,
+    bareMessage: header,
+    notes: [],
+    references: [],
+    breaking: false,
+  };
 }
 
 function preprocessCommitMessage(commit: Commit): string {
